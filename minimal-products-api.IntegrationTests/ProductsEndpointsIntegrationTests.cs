@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.Configuration;
 using minimal_products_api.App.Products;
 using MongoDB.Bson;
 using Shouldly;
@@ -17,13 +16,7 @@ public sealed class ProductsEndpointsIntegrationTests(MongoDbFixture fixture)
             .WithWebHostBuilder(builder =>
             {
                 builder.UseEnvironment("Testing");
-                builder.ConfigureAppConfiguration((_, config) =>
-                {
-                    config.AddInMemoryCollection(new Dictionary<string, string?>
-                    {
-                        ["ConnectionStrings:MongoDb"] = fixture.ConnectionString
-                    });
-                });
+                builder.UseSetting("ConnectionStrings:MongoDb", fixture.ConnectionString);
             });
 
     [Fact]
