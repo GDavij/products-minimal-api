@@ -7,42 +7,55 @@ namespace minimal_products_api.DataAccess.Repositories;
 public abstract class BaseRepository<T>
     where T : IEntity
 {
-    public abstract required string CollectionName { get; set; }
+    private readonly IMongoCollection<T> _collection;
 
-    private readonly IMongoCollection<T> _repository;
-
-    public BaseRepository(IMongoDatabase db)
+    protected BaseRepository(IMongoDatabase db, string collectionName)
     {
-        _repository = db.GetCollection<T>(CollectionName);
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentException.ThrowIfNullOrWhiteSpace(collectionName);
+        _collection = db.GetCollection<T>(collectionName);
     }
 
-    public async Task<T> GetByIdAsync(ObjectId id)
+    public virtual async Task<T?> GetByIdAsync(ObjectId id, CancellationToken cancellationToken = default)
     {
-        var cursor = await _repository.FindAsync(x => x._id == id, new FindOptions<T>
-        {
-            Limit = 1
-        });
+        var cursor = await _collection.FindAsync(
+            x => x._id == id,
+            new FindOptions<T> { Limit = 1 },
+            cancellationToken);
 
-        return await cursor.FirstAsync();
+        return await cursor.FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<IEnumerable<T>> GetTopAsync(int top)
+    public virtual async Task<IReadOnlyList<T>> GetTopAsync(int top, CancellationToken cancellationToken = default)
     {
-        var cursor = await _repository.FindAsync(null, options: new FindOptions<T>
-        {
-            Limit = top
-        });
+        var limit = Math.Clamp(top, 1, 100);
+        var cursor = await _collection.FindAsync(
+            Builders<T>.Filter.Empty,
+            new FindOptions<T> { Limit = limit },
+            cancellationToken);
 
-        return await cursor.ToListAsync();
+        return await cursor.ToListAsync(cancellationToken);
     }
 
-    public Task Save(T entity)
+    public virtual Task SaveAsync(T entity, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(entity);
+
         if (entity._id is null)
         {
-            return _repository.InsertOneAsync(entity);
+            return _collection.InsertOneAsync(entity, cancellationToken: cancellationToken);
         }
-        
-        return _repository.ReplaceOneAsync(x => x._id == entity._id, entity);
+
+        return _collection.ReplaceOneAsync(
+            x => x._id == entity._id,
+            entity,
+            new ReplaceOptions { IsUpsert = true },
+            cancellationToken);
+    }
+
+    public virtual async Task<bool> DeleteAsync(ObjectId id, CancellationToken cancellationToken = default)
+    {
+        var result = await _collection.DeleteOneAsync(x => x._id == id, cancellationToken);
+        return result.DeletedCount > 0;
     }
 }
